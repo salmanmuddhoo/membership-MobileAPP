@@ -13,6 +13,7 @@ import { ApiError, type MemberOperation, type Outlet } from '@/api';
 import { useAuth } from '@/auth/AuthContext';
 import { useAccounts, useApplications, useMe, useOutlets, usePromotions, useReference } from '@/hooks/queries';
 import { useRootedDevice } from '@/lib/device';
+import { confirmDialog } from '@/lib/dialog';
 import { formatDate, statusLabel } from '@/lib/format';
 import { sumMoney } from '@/lib/money';
 import { givenNames, initials } from '@/lib/names';
@@ -43,7 +44,7 @@ const OVERLAP = 64;
 export default function Home() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { session } = useAuth();
+  const { session, signOut } = useAuth();
   const me = useMe();
   const accounts = useAccounts();
   const applications = useApplications();
@@ -77,6 +78,9 @@ export default function Home() {
   const isMember = kind === 'member';
   const hasAccounts = kind === 'member' || kind === 'customer';
   const openApplication = applications.data?.find(a => !['approved', 'rejected'].includes(a.status));
+  // Approved, but this session is still the applicant's: the next refresh
+  // makes it the member (useMembershipUpgrade), so this shows for a moment.
+  const approvedApplication = applications.data?.find(a => a.status === 'approved');
   const problem = me.error instanceof ApiError ? me.error.userMessage : null;
   const total = accounts.data ? sumMoney(accounts.data.map(a => a.balance)) : null;
   const cards = promotions.data ? showablePromotions(promotions.data) : [];
@@ -163,6 +167,32 @@ export default function Home() {
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </Pressable>
               </View>
+            </View>
+          ) : !isMember && !me.isLoading && approvedApplication ? (
+            <View style={styles.balanceCard}>
+              <Text style={type.eyebrow}>Membership</Text>
+              <Text style={styles.applyTitle}>Your membership is approved</Text>
+              <Text style={[type.small, styles.applyText]}>
+                Welcome to Al Barakah. Your Member No. is {approvedApplication.reference}. Your accounts appear here as
+                soon as they are ready: pull down to refresh.
+              </Text>
+              <Button title="Refresh" onPress={refresh} loading={refreshing} />
+              {/* If the server has not linked this phone to the membership
+                  yet, linking it by hand still works. */}
+              <Button
+                title="Sign in with my AB Number"
+                variant="ghost"
+                onPress={async () => {
+                  const ok = await confirmDialog(
+                    'Sign in with your AB Number?',
+                    'This phone will be signed out, then you link your membership with your NIC and AB Number and choose a new PIN.',
+                    'Continue'
+                  );
+                  if (!ok) return;
+                  await signOut();
+                  router.replace('/(auth)/link');
+                }}
+              />
             </View>
           ) : !isMember && !me.isLoading ? (
             <View style={styles.balanceCard}>

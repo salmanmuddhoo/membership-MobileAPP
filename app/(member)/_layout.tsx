@@ -2,6 +2,7 @@ import { Redirect, Tabs } from 'expo-router';
 import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthContext';
+import { useMembershipUpgrade } from '@/auth/useMembershipUpgrade';
 import { useMe } from '@/hooks/queries';
 import { Loading } from '@/ui';
 import { tabHeader } from '@/ui/header';
@@ -15,6 +16,8 @@ export default function MemberLayout() {
   // The phone's own navigation bar (gesture strip or three buttons) sits
   // over the bottom of the screen; the tab bar makes room for it.
   const insets = useSafeAreaInsets();
+  // An approved applicant becomes the member without signing in again.
+  useMembershipUpgrade();
   if (!ready) return <Loading />;
   if (!session) return <Redirect href="/(auth)/welcome" />;
 

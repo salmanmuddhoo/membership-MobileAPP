@@ -1,6 +1,6 @@
 // The eight-pointed star of Islamic geometry, in fine gold line, laid over
-// the dark emerald surfaces (the home screen's header, the welcome, the
-// lock). Two squares, one turned 45°: plain Views, so nothing to load and
+// the dark emerald surfaces (the home screen's header and the welcome).
+// Two squares, one turned 45°: plain Views, so nothing to load and
 // nothing to install. Decoration only: hidden from screen readers and
 // never in the way of a touch.
 import React from 'react';

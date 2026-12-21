@@ -69,7 +69,7 @@ export default function RootLayout() {
           <AuthProvider>
             <BalanceVisibilityProvider>
             {/* Dark text on the light headers; the emerald screens (home,
-                welcome, the lock) turn it white while they show. */}
+                welcome) turn it white while they show. */}
             <StatusBar style="dark" />
             <Stack screenOptions={stackHeader}>
               <Stack.Screen name="index" options={{ headerShown: false }} />

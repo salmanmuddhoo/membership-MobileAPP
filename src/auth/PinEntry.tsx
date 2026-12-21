@@ -7,7 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GlassSheen } from '../ui/Glass';
-import { colors, glass, spacing } from '../ui/theme';
+import { colors, spacing } from '../ui/theme';
 import { PIN_LENGTH } from './pin';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'] as const;
@@ -50,9 +50,9 @@ export function PinEntry({
               accessibilityLabel={key === 'back' ? 'Delete' : key}
               style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
             >
-              <GlassSheen radius={36} intensity={0.08} />
+              <GlassSheen radius={36} intensity={0.7} />
               {key === 'back' ? (
-                <Ionicons name="backspace-outline" size={28} color="#fff" />
+                <Ionicons name="backspace-outline" size={28} color={colors.text} />
               ) : (
                 <Text style={styles.keyText}>{key}</Text>
               )}
@@ -72,9 +72,9 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 8,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.7)',
+    borderColor: colors.border,
   },
-  dotFilled: { backgroundColor: colors.accent, borderColor: colors.accent },
+  dotFilled: { backgroundColor: colors.primary, borderColor: colors.primary },
   pad: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -88,9 +88,15 @@ const styles = StyleSheet.create({
     borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    ...glass.onDark,
+    // Frosted keys on the white page: a paper tint, a lit top rim and a
+    // soft shadow, so each reads as a button without a heavy fill.
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderTopColor: '#FFFFFF',
+    boxShadow: 'inset 0px 1px 1px rgba(255, 255, 255, 0.9), 0px 4px 10px rgba(11, 68, 58, 0.08)',
   },
   keyBlank: { backgroundColor: 'transparent', borderWidth: 0, boxShadow: 'none' },
-  keyPressed: { backgroundColor: 'rgba(200,162,76,0.35)', borderColor: colors.accent },
-  keyText: { fontSize: 28, fontWeight: '500', color: '#fff' },
+  keyPressed: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  keyText: { fontSize: 28, fontWeight: '600', color: colors.text },
 });

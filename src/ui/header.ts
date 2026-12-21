@@ -1,6 +1,6 @@
 // How a screen's header looks, in one place. Light, on the page's own
 // paper-white with no rule beneath: the dark emerald is kept for the
-// surfaces that carry the brand (home, welcome, lock), so it means
+// surfaces that carry the brand (home, welcome), so it means
 // something when it appears.
 import { colors } from './theme';
 
