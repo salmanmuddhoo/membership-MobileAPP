@@ -97,8 +97,12 @@ email). The link is written to `member_session.member_id`, audited
 refresh returns `identity` with `kind: 'member'`, the Member No. and the
 member's name. It never looks a member up by number: only the member made
 from the session's own application, and only one entitled to the app
-(`mayUseAppSql`). Linking at refresh rather than at approval also reaches
-an applicant approved before the rule existed.
+(`mayUseAppSql`). And only a session older than the decision (`linked_at`
+before `decided_at`): a number that changes hands later earns nothing, and
+someone who signs up again after approval links with NIC and AB Number
+like any member. Linking at refresh rather than at approval also reaches
+an applicant approved before the rule existed. (Implemented in the web
+application's `refreshSession`, `src/lib/member/identity.ts`.)
 
 The app asks for that refresh as soon as it can tell: an applicant
 session whose applications list shows one `approved`, or whose `GET /me`

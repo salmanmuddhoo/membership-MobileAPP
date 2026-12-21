@@ -347,6 +347,18 @@ test('a refresh before approval leaves the applicant an applicant', async () => 
   assert.equal((await api.applications(renewed.accessToken))[0].status, 'received');
 });
 
+test('a session made after the approval stays an applicant: that person links with NIC and AB Number', async () => {
+  const api = memberApi(createMockTransport({ approveAfterMs: 0 }));
+  const first = await signUp(api, '5999 0001');
+  await applyAsIndividual(api, first.accessToken, 'Muhammud Salman', 'Muddhoo');
+  assert.equal((await api.applications(first.accessToken))[0].status, 'approved');
+  const later = await signUp(api, '5999 0001');
+  const renewed = await api.refresh(later.refreshToken);
+  assert.equal(renewed.identity.kind, 'applicant');
+  // The session that applied is still linked.
+  assert.equal((await api.refresh(first.refreshToken)).identity.kind, 'member');
+});
+
 test("a sign-up with a member's number is made the member its own application created, never that member", async () => {
   const api = memberApi(createMockTransport({ approveAfterMs: 0 }));
   // +230 5789 1234 is AB0001's number.

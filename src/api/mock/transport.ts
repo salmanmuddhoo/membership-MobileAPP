@@ -570,7 +570,9 @@ export function createMockTransport(options: MockOptions = {}): Transport {
   // linking.
   // What the code proved, the mobile or the email, carried across refreshes
   // as the backend's session row carries it.
-  type Proof = { mobile: string | null; email: string | null };
+  // linkedAt is when the code was verified: the session's age, kept
+  // across refreshes as the backend's session row keeps it.
+  type Proof = { mobile: string | null; email: string | null; linkedAt?: string };
   const proofs = new Map<string, Proof>();
 
   function session(person: Person, asApplicant = false, proof: Proof = { mobile: person.mobile, email: null }): Session {
@@ -578,7 +580,8 @@ export function createMockTransport(options: MockOptions = {}): Transport {
     const refreshToken = nextId('refresh');
     sessions.set(accessToken, asApplicant ? `applicant:${person.mobile}` : person.mobile);
     refreshTokens.set(refreshToken, asApplicant ? `applicant:${person.mobile}` : person.mobile);
-    proofs.set(refreshToken, proof);
+    const linkedAt = proof.linkedAt ?? iso(new Date());
+    proofs.set(refreshToken, { ...proof, linkedAt });
     const applicant = asApplicant || person.profile.kind === 'applicant';
     return {
       accessToken,
@@ -590,7 +593,7 @@ export function createMockTransport(options: MockOptions = {}): Transport {
         displayName: applicant ? 'Applicant' : person.displayName,
         mobile: proof.mobile,
         email: proof.email,
-        linkedAt: iso(new Date()),
+        linkedAt,
       },
     };
   }
@@ -747,10 +750,13 @@ export function createMockTransport(options: MockOptions = {}): Transport {
   // The member an applicant session's own approved application made, if
   // any: what the backend links the session to at its next refresh. Never
   // a member looked up by number — only the one this session's application
-  // created.
-  function memberFromOwnApplication(subject: string): string | null {
+  // created — and only for a session older than the approval: one made
+  // after it links with NIC and AB Number like any member.
+  function memberFromOwnApplication(subject: string, linkedAt: string | undefined): string | null {
     for (const [id, key] of memberOf) {
-      if (applicantOf.get(id) === subject) return key;
+      const decidedAt = applications.get(id)?.decidedAt;
+      if (applicantOf.get(id) !== subject || !decidedAt || !linkedAt) continue;
+      if (Date.parse(decidedAt) > Date.parse(linkedAt)) return key;
     }
     return null;
   }
@@ -1072,7 +1078,7 @@ export function createMockTransport(options: MockOptions = {}): Transport {
         // session is linked to the member it made, and the device opens on
         // their membership with no second sign-in.
         if (subject.startsWith('applicant:')) {
-          const linked = memberFromOwnApplication(subject);
+          const linked = memberFromOwnApplication(subject, proof?.linkedAt);
           if (linked) return session(people.get(linked)!, false, proof);
         }
         const person = personForSubject(subject);
