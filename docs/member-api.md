@@ -49,7 +49,7 @@ the shares account has its own `account_no` — matching is on
 | --- | --- | --- |
 | 1 | `POST /auth/link-member` `{ nic, abNumber, channel }` | Exact match, both together, against the applicant party's `nic` on the member's founding application (or the imported record for M7 legacy members) and `member.member_no`; members entitled to the app only. `channel` is `phone` (WhatsApp; the default) or `email`. 422 if anything is malformed (`details.nic`, `details.abNumber`, `details.channel`). **404 if the pair does not name one such member**, with a message telling the person to contact the Al Barakah office on +230 5944 9797 — one message for "no such NIC", "no such AB Number" and "not together"; a member with no mobile, or no email, on record for the channel chosen gets the same instruction worded for that, pointing at the other channel. The app shows the message, offers to call, and goes no further (officer direction, October 2026). On a hit, returns an `OtpChallenge` with `purpose: 'link_member'`, `sentTo` the masked number or address on record and `sentBy` `whatsapp` (or `sms`) or `email`. Audit: `member.link.requested`, with the NIC hashed, never stored plain in the log. |
 | 2 | `POST /auth/verify-otp` `{ challengeId, code }` | Five wrong codes burn the challenge (404 from then on); expiry five minutes. On success: a `member_session` row with `member_id` set, and a `Session` whose `identity.kind` is `member`. Audit: `member.link.completed`. |
-| 3 | `POST /auth/refresh` `{ refreshToken }` | New pair; the old refresh token is dead the moment it is used. Refresh tokens live 90 days from last use, so a phone that opens the app now and then never re-links; one left in a drawer for a season does. |
+| 3 | `POST /auth/refresh` `{ refreshToken }` | New pair; the old refresh token is dead the moment it is used. Refresh tokens live 90 days from last use, so a phone that opens the app now and then never re-links; one left in a drawer for a season does. The `identity` returned is read afresh from the record, so an applicant session linked to its new member (below) comes back as `kind: 'member'`. |
 | 4 | `POST /auth/logout` `{ refreshToken }` | Revokes the session. The device must link again — NIC + AB Number + code — to get back in. A branch can do the same for a member who lost their phone by revoking every `member_session` for that `member_id`. |
 | — | `POST /auth/resend-otp` `{ challengeId }` | New code, same purpose, same masked number; the previous code is dead. Counts against the same rate limit as the request that started it. |
 
@@ -69,7 +69,7 @@ Someone applying has no AB Number, and must not need one.
 | Step | Endpoint | Rules |
 | --- | --- | --- |
 | 1 | `POST /auth/sign-up` `{ channel: 'phone', mobile }` or `{ channel: 'email', email }` | The applicant chooses WhatsApp or email and types the number (any form `toInternational` accepts) or the address. **Always 200 for a well-formed one**, whether or not it is on some record — the response must not reveal who is a member. Returns an `OtpChallenge` with `purpose: 'sign_up'`. |
-| 2 | `POST /auth/verify-otp` | On success a `member_session` with `member_id` **null** and `identity.kind: 'applicant'`. That session can start, save and submit an application and read its own applications — nothing else. **It never resolves to a member record, even when the verified mobile is the one on a member's file**: member access comes only through linking. That is what makes step 1 safe to answer 200 for everyone. |
+| 2 | `POST /auth/verify-otp` | On success a `member_session` with `member_id` **null** and `identity.kind: 'applicant'`. That session can start, save and submit an application and read its own applications — nothing else. **It never resolves to a member record, even when the verified mobile is the one on a member's file**: member access comes only through linking, or through the approval of the application this session started (below). That is what makes step 1 safe to answer 200 for everyone. |
 
 For a sign-up by WhatsApp, the verified mobile becomes the applicant's
 `mobile` on the application, pre-filled and read-only in the app: the
@@ -83,6 +83,30 @@ stop the application at its first step. The backend must keep the
 number they typed; staff confirm it when they call. The NIC is captured on
 the application form like every other field, and checked by staff against
 the ID card they file.
+
+**When the application is approved.** The member it makes is the
+person who started it: the code proved the number or address, the same
+session filled in and submitted the application, and staff checked their
+ID before approving. So that session becomes the member's, with no second
+sign-in. At `POST /auth/refresh`, a session with no `member_id` and no
+`customer_id` is linked to the member created from an approved membership
+application that the session owns, by the same rule that lists its
+applications (`applicant_mobile` = its mobile, or `applicant_email` = its
+email). The link is written to `member_session.member_id`, audited
+(`member.session.linked`, `{ by: 'approval', applicationId }`), and the
+refresh returns `identity` with `kind: 'member'`, the Member No. and the
+member's name. It never looks a member up by number: only the member made
+from the session's own application, and only one entitled to the app
+(`mayUseAppSql`). Linking at refresh rather than at approval also reaches
+an applicant approved before the rule existed.
+
+The app asks for that refresh as soon as it can tell: an applicant
+session whose applications list shows one `approved`, or whose `GET /me`
+already answers as a member. The list is fetched when the app opens, when
+it comes back to the front and on every pull to refresh, so the member's
+accounts appear then. The PIN stays; nothing is typed again. A server
+without the rule answers as the applicant again, and the app's Home says
+the membership is approved and offers linking with the AB Number instead.
 
 An existing member who chooses "Become a member" by mistake gets an
 applicant session and an empty Home telling them to link instead; nothing

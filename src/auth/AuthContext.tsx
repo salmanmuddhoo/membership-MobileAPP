@@ -60,6 +60,10 @@ interface AuthState {
   unlock: (pin: string) => Promise<UnlockResult>;
   // Run an API call with the current token; a rejected token signs out.
   withToken: <T>(fn: (token: string) => Promise<T>) => Promise<T>;
+  // Refresh the session now, to pick up a change in who it is: an
+  // applicant whose application has been approved is the member from the
+  // next refresh. The PIN stays. Null when signed out.
+  refreshIdentity: () => Promise<Session | null>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -234,6 +238,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [renew]
   );
 
+  // Shares the one refresh in flight, if any, as every refresh must.
+  const refreshIdentity = useCallback(async (): Promise<Session | null> => {
+    if (renewal.current) return renewal.current;
+    const current = sessionRef.current;
+    if (!current) return null;
+    return renew(current.accessToken);
+  }, [renew]);
+
   const value = useMemo(
     () => ({
       ready,
@@ -247,8 +259,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPin,
       unlock,
       withToken,
+      refreshIdentity,
     }),
-    [ready, session, pin, locked, signIn, signOut, setPin, unlock, withToken]
+    [ready, session, pin, locked, signIn, signOut, setPin, unlock, withToken, refreshIdentity]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
