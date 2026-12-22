@@ -1,29 +1,55 @@
-// The landing page: the member's money in one figure, what the Society is
-// promoting, and its partners — the outlets that pay the premium fee
-// (officer direction — a promotional page, not a second menu).
-import { useRouter } from 'expo-router';
+// The landing page. On the pattern the app opens with: who is signed in and
+// their money in one figure, on a card that overlaps the header. Beneath
+// it, the ways to move money that are switched on, what the Society is promoting, and its
+// partners — the outlets that pay the premium fee (officer direction — a
+// promotional page, not a second menu).
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter, type Href } from 'expo-router';
 import React from 'react';
 import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ApiError, type Outlet } from '@/api';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ApiError, type MemberOperation, type Outlet } from '@/api';
 import { useAuth } from '@/auth/AuthContext';
-import { useAccounts, useApplications, useMe, useOutlets, usePromotions } from '@/hooks/queries';
+import { useAccounts, useApplications, useMe, useOutlets, usePromotions, useReference } from '@/hooks/queries';
 import { useRootedDevice } from '@/lib/device';
+import { confirmDialog } from '@/lib/dialog';
 import { formatDate, statusLabel } from '@/lib/format';
 import { sumMoney } from '@/lib/money';
+import { givenNames, initials } from '@/lib/names';
+import { OFFICE_PHONE, OFFICE_PHONE_URL } from '@/lib/office';
 import { discountLabel } from '@/lib/outlets';
-import { Banner, Body, Button, Card, Heading, Spacer } from '@/ui';
+import { offeredOperations } from '@/lib/transact';
+import { Banner, Button, Eyebrow } from '@/ui';
 import { Balance, BalanceToggle } from '@/ui/Balance';
 import { PromotionCarousel, showablePromotions } from '@/ui/Carousel';
-import { colors, radius, spacing, type } from '@/ui/theme';
+import { GlassSheen } from '@/ui/Glass';
+import { Clearing, PaperPattern, StarPattern } from '@/ui/Pattern';
+import { TestBadge } from '@/ui/TestBadge';
+import { colors, glass, radius, shadow, spacing, type } from '@/ui/theme';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+// The ways to move money, and nothing else: the tab bar already leads to
+// the accounts, the card and the details.
+const QUICK_ACTIONS: Record<MemberOperation, { label: string; icon: IconName; href: Href }> = {
+  deposit: { label: 'Deposit', icon: 'arrow-down', href: '/transact/deposit' },
+  withdrawal: { label: 'Withdraw', icon: 'arrow-up', href: '/transact/withdrawal' },
+  transfer: { label: 'Transfer', icon: 'swap-horizontal', href: '/transact/transfer' },
+};
+
+// How far the balance card reaches up into the header.
+const OVERLAP = 64;
 
 export default function Home() {
   const router = useRouter();
-  const { session } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { session, signOut } = useAuth();
   const me = useMe();
   const accounts = useAccounts();
   const applications = useApplications();
   const promotions = usePromotions();
   const outlets = useOutlets();
+  const reference = useReference();
   const rooted = useRootedDevice();
 
   const refreshing = me.isRefetching || accounts.isRefetching;
@@ -33,105 +59,239 @@ export default function Home() {
     applications.refetch();
     promotions.refetch();
     outlets.refetch();
+    reference.refetch();
   };
 
   const profile = me.data;
-  const isMember = profile?.kind === 'member';
-  const hasAccounts = profile?.kind === 'member' || profile?.kind === 'customer';
+  const kind = profile?.kind ?? session?.identity.kind;
+  const isMember = kind === 'member';
+  const hasAccounts = kind === 'member' || kind === 'customer';
   const openApplication = applications.data?.find(a => !['approved', 'rejected'].includes(a.status));
+  // Approved, but this session is still the applicant's: the next refresh
+  // makes it the member (useMembershipUpgrade), so this shows for a moment.
+  const approvedApplication = applications.data?.find(a => a.status === 'approved');
   const problem = me.error instanceof ApiError ? me.error.userMessage : null;
   const total = accounts.data ? sumMoney(accounts.data.map(a => a.balance)) : null;
   const cards = promotions.data ? showablePromotions(promotions.data) : [];
-
   const partners = (outlets.data ?? []).filter(o => o.isPartner);
+  const offered = offeredOperations(reference.data?.enabledOperations);
+
+  const displayName = session?.identity.displayName ?? '';
+  const since = profile?.joinedAt ? new Date(profile.joinedAt).getFullYear() : null;
+  const showOverlapCard = hasAccounts || (!isMember && !me.isLoading);
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
-    >
-      <Text style={type.small}>Assalamu alaikum</Text>
-      <Text style={type.title}>{session?.identity.displayName ?? 'Member'}</Text>
-      {isMember && profile?.memberNo ? (
-        <View style={styles.memberNo}>
-          <Text style={styles.memberNoLabel}>Member No.</Text>
-          <Text style={styles.memberNoValue}>{profile.memberNo}</Text>
-        </View>
-      ) : (
-        <Spacer />
-      )}
-      {problem ? <Banner tone="danger">{problem}</Banner> : null}
-      {rooted ? (
-        <Banner tone="warning" title="This phone appears to be rooted">
-          A rooted phone can expose what the app keeps on it. Use the app on a phone you trust.
-        </Banner>
-      ) : null}
-
-      {hasAccounts ? (
-        <Pressable
-          onPress={() => router.push('/(member)/accounts')}
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.total, pressed && { opacity: 0.9 }]}
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} colors={[colors.primary]} />
+        }
+      >
+        <View
+          style={[
+            styles.hero,
+            { paddingTop: insets.top + spacing.lg, paddingBottom: showOverlapCard ? OVERLAP + spacing.xl : spacing.xl },
+          ]}
         >
-          <View style={styles.totalHead}>
-            <Text style={styles.totalLabel}>Total balance</Text>
-            <BalanceToggle color="rgba(255,255,255,0.9)" />
+          <PaperPattern />
+          <View style={styles.heroTop}>
+            <Pressable
+              onPress={() => router.push('/(member)/profile')}
+              accessibilityRole="button"
+              accessibilityLabel="My details"
+              style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+            >
+              <Text style={styles.avatarText}>{initials(displayName) || 'AB'}</Text>
+            </Pressable>
+            <View style={styles.greetingBlock}>
+              <Clearing />
+              <Text style={styles.greeting}>Assalamu alaikum,</Text>
+              <Text style={styles.name} numberOfLines={2}>
+                {givenNames(profile, displayName) || 'Member'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => Linking.openURL(OFFICE_PHONE_URL).catch(() => undefined)}
+              accessibilityRole="button"
+              accessibilityLabel={`Call the office on ${OFFICE_PHONE}`}
+              hitSlop={8}
+              style={({ pressed }) => [styles.heroIcon, pressed && styles.pressed]}
+            >
+              <GlassSheen radius={21} intensity={0.5} />
+              <Ionicons name="call-outline" size={20} color={colors.primary} />
+            </Pressable>
           </View>
-          <Balance amount={accounts.data ? total : null} style={styles.totalValue} />
-          <Text style={styles.totalHint}>
-            {accounts.data
-              ? `Across ${accounts.data.length} account${accounts.data.length === 1 ? '' : 's'}`
-              : 'Loading…'}
-          </Text>
-        </Pressable>
-      ) : null}
-
-      <PromotionCarousel items={cards} />
-
-      {profile?.pendingUpdate ? (
-        <Banner tone="info" title="Details update pending">
-          Sent {formatDate(profile.pendingUpdate.submittedAt)}. Staff will verify it before your record changes.
-        </Banner>
-      ) : profile?.lastUpdate?.status === 'declined' ? (
-        <Banner tone="warning" title="Your details update was not applied">
-          {profile.lastUpdate.comment ?? 'Visit a branch with your ID.'}
-        </Banner>
-      ) : null}
-
-      {!isMember && !me.isLoading ? (
-        <Card>
-          <Text style={type.subheading}>Not a member yet</Text>
-          <Spacer size="sm" />
-          <Body muted>
-            {openApplication
-              ? `Your application ${openApplication.reference} is ${statusLabel(openApplication.status).toLowerCase()}.`
-              : 'Apply on your phone in a few minutes. You will need your NIC and a proof of address.'}
-          </Body>
-          <Spacer />
-          <Button
-            title={openApplication ? 'Continue application' : 'Apply to become a member'}
-            onPress={() =>
-              openApplication
-                ? router.push({ pathname: '/(apply)/[id]/form', params: { id: openApplication.id, step: '0' } })
-                : router.push('/(apply)')
-            }
-          />
-        </Card>
-      ) : null}
-
-      {partners.length > 0 ? (
-        <>
-          <Heading>Our partners</Heading>
-          <Body muted>Show your membership card at these outlets for the discount.</Body>
-          <Spacer size="sm" />
-          <View style={styles.partners}>
-            {partners.map(o => (
-              <PartnerTile key={o.id} outlet={o} onPress={() => openPartner(o, () => router.push('/(member)/card'))} />
-            ))}
+          <View style={styles.chips}>
+            {isMember && profile?.memberNo ? (
+              <View style={styles.memberChip}>
+                <Ionicons name="ribbon-outline" size={14} color={colors.accentInk} />
+                <Text style={styles.memberChipText}>
+                  Member {profile.memberNo}
+                  {since ? ` · since ${since}` : ''}
+                </Text>
+              </View>
+            ) : null}
+            <TestBadge />
           </View>
-        </>
-      ) : null}
-    </ScrollView>
+        </View>
+
+        <View style={styles.body}>
+          {hasAccounts ? (
+            <View style={styles.balanceCard}>
+              <View style={styles.balanceHead}>
+                <Text style={type.eyebrow}>Total balance</Text>
+                <BalanceToggle color={colors.muted} label={false} />
+              </View>
+              <Balance amount={accounts.data ? total : null} style={styles.balanceValue} />
+              <View style={styles.balanceFoot}>
+                <Pressable
+                  onPress={() => router.push('/(member)/accounts')}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.linkRow, pressed && styles.pressed]}
+                >
+                  <Text style={styles.link}>View accounts</Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+                </Pressable>
+              </View>
+            </View>
+          ) : !isMember && !me.isLoading && approvedApplication ? (
+            <View style={styles.balanceCard}>
+              <Text style={type.eyebrow}>Membership</Text>
+              <Text style={styles.applyTitle}>Your membership is approved</Text>
+              <Text style={[type.small, styles.applyText]}>
+                Welcome to Al Barakah. Your Member No. is {approvedApplication.reference}. Your accounts appear here as
+                soon as they are ready: pull down to refresh.
+              </Text>
+              <Button title="Refresh" onPress={refresh} loading={refreshing} />
+              {/* If the server has not linked this phone to the membership
+                  yet, linking it by hand still works. */}
+              <Button
+                title="Sign in with my AB Number"
+                variant="ghost"
+                onPress={async () => {
+                  const ok = await confirmDialog(
+                    'Sign in with your AB Number?',
+                    'This phone will be signed out, then you link your membership with your NIC and AB Number and choose a new PIN.',
+                    'Continue'
+                  );
+                  if (!ok) return;
+                  await signOut();
+                  router.replace('/(auth)/link');
+                }}
+              />
+            </View>
+          ) : !isMember && !me.isLoading ? (
+            <View style={styles.balanceCard}>
+              <Text style={type.eyebrow}>Membership</Text>
+              <Text style={styles.applyTitle}>Not a member yet</Text>
+              <Text style={[type.small, styles.applyText]}>
+                {openApplication
+                  ? `Your application ${openApplication.reference} is ${statusLabel(openApplication.status).toLowerCase()}.`
+                  : 'Apply on your phone in a few minutes. You will need your NIC and a proof of address.'}
+              </Text>
+              <Button
+                title={openApplication ? 'Continue application' : 'Apply to become a member'}
+                onPress={() =>
+                  openApplication
+                    ? router.push({ pathname: '/(apply)/[id]/form', params: { id: openApplication.id, step: '0' } })
+                    : router.push('/(apply)')
+                }
+              />
+            </View>
+          ) : null}
+
+          <View style={styles.notices}>
+            {problem ? <Banner tone="danger">{problem}</Banner> : null}
+            {rooted ? (
+              <Banner tone="warning" title="This phone appears to be rooted">
+                A rooted phone can expose what the app keeps on it. Use the app on a phone you trust.
+              </Banner>
+            ) : null}
+            {profile?.pendingUpdate ? (
+              <Banner tone="info" title="Details update pending">
+                Sent {formatDate(profile.pendingUpdate.submittedAt)}. Staff will verify it before your record changes.
+              </Banner>
+            ) : profile?.lastUpdate?.status === 'declined' ? (
+              <Banner tone="warning" title="Your details update was not applied">
+                {profile.lastUpdate.comment ?? 'Visit a branch with your ID.'}
+              </Banner>
+            ) : null}
+          </View>
+
+          {hasAccounts && offered.length > 0 ? (
+            <>
+              <Eyebrow>Quick actions</Eyebrow>
+              <View style={styles.grid}>
+                {offered.map(op => {
+                  const a = QUICK_ACTIONS[op];
+                  return (
+                    <Pressable
+                      key={op}
+                      onPress={() => router.push(a.href)}
+                      accessibilityRole="button"
+                      accessibilityLabel={a.label}
+                      style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+                    >
+                      <View style={styles.actionTile}>
+                        <GlassSheen radius={20} intensity={0.13} />
+                        <Ionicons name={a.icon} size={24} color="#fff" />
+                      </View>
+                      <Text style={styles.actionLabel} numberOfLines={1}>
+                        {a.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          {cards.length > 0 ? (
+            <>
+              <Eyebrow>What&apos;s new</Eyebrow>
+              <PromotionCarousel items={cards} />
+            </>
+          ) : null}
+
+          {partners.length > 0 ? (
+            <>
+              <Eyebrow>Our partners</Eyebrow>
+              {isMember ? (
+                <Pressable
+                  onPress={() => router.push('/(member)/card')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.partnerBanner, pressed && styles.pressed]}
+                >
+                  <StarPattern scale={0.45} stroke={1} />
+                  <View style={styles.partnerBannerIcon}>
+                    <Ionicons name="gift-outline" size={22} color={colors.primaryDeep} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.partnerBannerTitle}>Partner discounts</Text>
+                    <Text style={styles.partnerBannerText}>
+                      Show your membership card at {partners.length} outlet{partners.length === 1 ? '' : 's'}
+                    </Text>
+                  </View>
+                  <Ionicons name="arrow-forward" size={20} color="#fff" />
+                </Pressable>
+              ) : null}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.partnerStrip}
+                contentContainerStyle={styles.partnerStripContent}
+              >
+                {partners.map(o => (
+                  <PartnerTile key={o.id} outlet={o} onPress={() => openPartner(o, () => router.push('/(member)/card'))} />
+                ))}
+              </ScrollView>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -151,72 +311,147 @@ function PartnerTile({ outlet, onPress }: { outlet: Outlet; onPress: () => void 
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${outlet.name}, ${discountLabel(outlet.discountPercent)}`}
-      style={({ pressed }) => [styles.partner, pressed && styles.partnerPressed]}
+      style={({ pressed }) => [styles.partner, pressed && styles.pressed]}
     >
       <View style={styles.partnerLogo}>
         <Image source={{ uri: outlet.logoUrl }} style={styles.partnerImage} resizeMode="contain" />
+        <View style={styles.partnerDiscount}>
+          <Text style={styles.partnerDiscountText}>{discountLabel(outlet.discountPercent)}</Text>
+        </View>
       </View>
-      <View style={styles.partnerStrip}>
-        <Text style={styles.partnerName} numberOfLines={1}>
-          {outlet.name}
-        </Text>
-        <Text style={styles.partnerDiscount}>{discountLabel(outlet.discountPercent)}</Text>
-      </View>
+      <Text style={styles.partnerName} numberOfLines={1}>
+        {outlet.name}
+      </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  memberNo: {
+  screen: { flex: 1, backgroundColor: colors.bg },
+  content: { paddingBottom: spacing.xxl },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
+
+  hero: { paddingHorizontal: spacing.lg + 4, overflow: 'hidden' },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avatar: {
+    zIndex: 1,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.surface,
+    ...shadow.card,
+  },
+  avatarText: { color: colors.primaryDeep, fontSize: 16, fontWeight: '800', letterSpacing: 0.5 },
+  greetingBlock: { flex: 1 },
+  greeting: { color: colors.muted, fontSize: 14 },
+  name: { color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
+  heroIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    ...glass.frost,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chips: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.lg },
+  memberChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  memberNoLabel: { ...type.small },
-  memberNoValue: { ...type.subheading, color: colors.primary },
-  total: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
-  },
-  totalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  totalLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 14, fontWeight: '600' },
-  totalValue: { color: '#fff', fontSize: 32, fontWeight: '700', marginTop: spacing.xs },
-  totalHint: { color: 'rgba(255,255,255,0.75)', fontSize: 13, marginTop: spacing.xs },
-  partners: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  partner: {
-    width: '47%',
-    flexGrow: 1,
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    ...glass.frost,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(200, 162, 76, 0.45)',
+  },
+  memberChipText: { color: colors.text, fontSize: 13, fontWeight: '600', letterSpacing: 0.2 },
+
+  body: { paddingHorizontal: spacing.lg },
+  balanceCard: {
+    marginTop: -OVERLAP,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl - 4,
+    padding: spacing.xl - 2,
+    ...shadow.raised,
+  },
+  balanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  balanceValue: { ...type.display, marginTop: spacing.sm, fontVariant: ['tabular-nums'] },
+  balanceFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  link: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  applyTitle: { ...type.heading, marginTop: spacing.sm },
+  applyText: { marginTop: spacing.xs, marginBottom: spacing.lg },
+
+  notices: { gap: 0, paddingTop: spacing.sm },
+
+  grid: { flexDirection: 'row' },
+  action: { flex: 1, alignItems: 'center', gap: spacing.sm },
+  actionTile: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    ...glass.emerald,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
+
+  partnerBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
     overflow: 'hidden',
   },
-  partnerPressed: { borderColor: colors.primary },
+  partnerBannerIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  partnerBannerTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  partnerBannerText: { color: colors.onDarkMuted, fontSize: 13, marginTop: 2 },
+  partnerStrip: { marginHorizontal: -spacing.lg, marginTop: spacing.md },
+  partnerStripContent: { paddingHorizontal: spacing.lg, gap: spacing.md },
+  partner: { width: 132 },
   partnerLogo: {
-    width: '100%',
-    aspectRatio: 1.35,
-    backgroundColor: '#fff',
+    width: 132,
+    height: 100,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.sm,
+    ...shadow.card,
   },
   partnerImage: { width: '100%', height: '100%' },
-  partnerStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+  partnerDiscount: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs + 2,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    paddingVertical: 2,
   },
-  partnerName: { ...type.label, fontSize: 13, flex: 1 },
-  partnerDiscount: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  partnerDiscountText: { fontSize: 11, fontWeight: '800', color: colors.accentInk },
+  partnerName: { ...type.label, fontSize: 13, marginTop: spacing.sm },
 });

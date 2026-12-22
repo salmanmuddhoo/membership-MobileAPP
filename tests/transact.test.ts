@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amountProblem, moneyAccounts, normaliseAmount, requestTitle, sortRequests, toneFor } from '../src/lib/transact.ts';
+import { offeredOperations, amountProblem, moneyAccounts, normaliseAmount, requestTitle, sortRequests, toneFor } from '../src/lib/transact.ts';
 import type { AccountSummary, Dependent, MemberRequest } from '../src/api/types.ts';
 
 test('an amount is rupees, at most two decimals, above zero, and within what is available', () => {
@@ -100,3 +100,14 @@ test("a form offers the member's own open accounts, then each minor's, named", (
   assert.deepEqual(moneyAccounts(undefined, undefined), []);
 });
 
+
+test('only what the Society has switched on is offered, in the usual order', () => {
+  assert.deepEqual(offeredOperations(['transfer', 'withdrawal']), ['withdrawal', 'transfer']);
+  assert.deepEqual(offeredOperations(['transfer', 'deposit', 'withdrawal']), ['deposit', 'withdrawal', 'transfer']);
+});
+
+test('nothing is offered when all are off, before the server answers, or by a name the app does not know', () => {
+  assert.deepEqual(offeredOperations([]), []);
+  assert.deepEqual(offeredOperations(undefined), []);
+  assert.deepEqual(offeredOperations(['loan']), []);
+});

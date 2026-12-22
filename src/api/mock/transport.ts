@@ -36,6 +36,9 @@ import { MEMBERSHIP_TYPES } from './reference';
 
 const OTP = '123456';
 const LATENCY_MS = 350;
+// A submitted application is approved this long after (see approveDue),
+// so the demo can show an applicant becoming a member.
+const APPROVE_AFTER_MS = 30_000;
 
 interface Person {
   id: string;
@@ -354,7 +357,15 @@ const DEPOSIT_METHODS = [
   { code: 'juice', name: 'Juice', requiresReference: true, touchesBank: true },
 ];
 
-export function createMockTransport(): Transport {
+export interface MockOptions {
+  // How long after it is submitted the mock's stand-in officer approves an
+  // application, so the whole journey — applicant to member — can be tried
+  // in the demo. Tests pass 0.
+  approveAfterMs?: number;
+}
+
+export function createMockTransport(options: MockOptions = {}): Transport {
+  const approveAfterMs = options.approveAfterMs ?? APPROVE_AFTER_MS;
   const people = new Map<string, Person>();
   const member = seedMember();
   people.set(member.mobile, member);
@@ -365,6 +376,9 @@ export function createMockTransport(): Transport {
   const refreshTokens = new Map<string, string>(); // refreshToken -> mobile
   const applications = new Map<string, Application>();
   const applicantOf = new Map<string, string>(); // applicationId -> mobile
+  // applicationId -> the session subject of the member its approval made.
+  const memberOf = new Map<string, string>();
+  let memberSequence = 104;
   const uploads = new Map<string, Upload>();
   const changeRequests: ChangeRequest[] = [];
   let sequence = 100;
@@ -556,7 +570,9 @@ export function createMockTransport(): Transport {
   // linking.
   // What the code proved, the mobile or the email, carried across refreshes
   // as the backend's session row carries it.
-  type Proof = { mobile: string | null; email: string | null };
+  // linkedAt is when the code was verified: the session's age, kept
+  // across refreshes as the backend's session row keeps it.
+  type Proof = { mobile: string | null; email: string | null; linkedAt?: string };
   const proofs = new Map<string, Proof>();
 
   function session(person: Person, asApplicant = false, proof: Proof = { mobile: person.mobile, email: null }): Session {
@@ -564,7 +580,8 @@ export function createMockTransport(): Transport {
     const refreshToken = nextId('refresh');
     sessions.set(accessToken, asApplicant ? `applicant:${person.mobile}` : person.mobile);
     refreshTokens.set(refreshToken, asApplicant ? `applicant:${person.mobile}` : person.mobile);
-    proofs.set(refreshToken, proof);
+    const linkedAt = proof.linkedAt ?? iso(new Date());
+    proofs.set(refreshToken, { ...proof, linkedAt });
     const applicant = asApplicant || person.profile.kind === 'applicant';
     return {
       accessToken,
@@ -576,7 +593,7 @@ export function createMockTransport(): Transport {
         displayName: applicant ? 'Applicant' : person.displayName,
         mobile: proof.mobile,
         email: proof.email,
-        linkedAt: iso(new Date()),
+        linkedAt,
       },
     };
   }
@@ -642,12 +659,106 @@ export function createMockTransport(): Transport {
     }));
   }
 
-  function ownApplication(mobile: string, id: string): Application {
+  // Whose an application is: the session that started it, and, once it is
+  // approved, the member it made (as the backend's ownedIds).
+  function owns(subject: string, id: string): boolean {
+    return applicantOf.get(id) === subject || memberOf.get(id) === subject;
+  }
+
+  function ownApplication(subject: string, id: string): Application {
     const app = applications.get(id);
-    if (!app || applicantOf.get(id) !== mobile) {
+    if (!app || !owns(subject, id)) {
       throw fail('not_found', 'That application no longer exists.');
     }
     return app;
+  }
+
+  // --- approval ----------------------------------------------------------
+  // The mock has no officers, so a stand-in approves each submitted
+  // application once it has waited approveAfterMs — lazily, on the next
+  // request, with no timers to keep a test process alive. Approval does
+  // what the backend's does: a member with the next AB number and their
+  // Shares and Multiplier Savings Account, opened with the fees paid on
+  // approval, and the application's reference replaced by the AB number.
+  function approveDue() {
+    const now = Date.now();
+    for (const app of applications.values()) {
+      if (app.status !== 'received' || !app.submittedAt) continue;
+      if (now - Date.parse(app.submittedAt) < approveAfterMs) continue;
+      approve(app);
+    }
+  }
+
+  function approve(app: Application) {
+    const now = iso(new Date());
+    const type = typeByCode(app.membershipTypeCode);
+    const memberNo = `AB${String(++memberSequence).padStart(4, '0')}`;
+    const key = `member:${memberNo}`;
+    const values = app.parties.find(p => p.subject === 'applicant')?.values ?? {};
+    const fee = (code: string) => type.fees.find(f => f.code === code)?.amount ?? '0.00';
+    const opening: { typeCode: string; typeName: string; category: string; amount: string; description: string }[] = [
+      { typeCode: 'shares', typeName: 'Shares', category: 'shares', amount: fee('share_capital'), description: 'Share capital on admission' },
+      { typeCode: 'msa', typeName: 'Multiplier Savings Account', category: 'savings', amount: fee('msa_opening'), description: 'Opening deposit' },
+    ];
+    const person: Person = {
+      id: nextId('person'),
+      mobile: key,
+      nic: values.nic ?? null,
+      displayName: `${values.name ?? ''} ${values.surname ?? ''}`.trim() || 'Member',
+      profile: {
+        kind: 'member',
+        memberNo,
+        status: 'active',
+        joinedAt: now,
+        membershipType: { code: type.code, name: type.name },
+        parties: JSON.parse(JSON.stringify(app.parties)),
+        pendingUpdate: null,
+        lastUpdate: null,
+      },
+      accounts: [],
+      transactions: {},
+      documents: [],
+      dependents: [],
+    };
+    for (const o of opening) {
+      const id = nextId('acc');
+      const receiptNo = `RCT-${new Date().getFullYear()}-${String(sequence).padStart(6, '0')}`;
+      person.accounts.push({
+        id,
+        accountNo: `${o.typeCode === 'shares' ? 'SH' : 'MSA'}-${memberNo.slice(2).padStart(6, '0')}`,
+        typeCode: o.typeCode,
+        typeName: o.typeName,
+        category: o.category,
+        status: 'active',
+        openedAt: now,
+        balance: o.amount,
+        transactionCount: 1,
+      });
+      person.transactions[id] = [
+        { id: nextId('txn'), occurredAt: now, direction: 'credit', amount: o.amount, description: o.description, receiptNo },
+      ];
+    }
+    people.set(key, person);
+    memberOf.set(app.id, key);
+    app.status = 'approved';
+    app.reference = memberNo;
+    app.decidedAt = now;
+    app.updatedAt = now;
+    app.timeline.push({ at: now, label: 'Approved', comment: null });
+  }
+
+  // The member an applicant session's own approved application made, if
+  // any: what the backend links the session to at its next refresh. Never
+  // a member looked up by number — only the one this session's application
+  // created — and only for a session older than the approval: one made
+  // after it links with NIC and AB Number like any member.
+  function memberFromOwnApplication(subject: string, linkedAt: string | undefined): string | null {
+    for (const [id, key] of memberOf) {
+      const decidedAt = applications.get(id)?.decidedAt;
+      if (applicantOf.get(id) !== subject || !decidedAt || !linkedAt) continue;
+      if (Date.parse(decidedAt) > Date.parse(linkedAt)) return key;
+    }
+    return null;
   }
 
   // Store phone fields in international form, refusing what cannot be
@@ -963,6 +1074,13 @@ export function createMockTransport(): Transport {
         refreshTokens.delete(token);
         const proof = proofs.get(token);
         proofs.delete(token);
+        // An applicant whose own application has been approved since: the
+        // session is linked to the member it made, and the device opens on
+        // their membership with no second sign-in.
+        if (subject.startsWith('applicant:')) {
+          const linked = memberFromOwnApplication(subject, proof?.linkedAt);
+          if (linked) return session(people.get(linked)!, false, proof);
+        }
         const person = personForSubject(subject);
         return session(person, subject.startsWith('applicant:'), proof);
       },
@@ -1118,9 +1236,9 @@ export function createMockTransport(): Transport {
       method: 'GET',
       pattern: /^\/api\/v1\/member\/applications$/,
       handle: (_, __, options) => {
-        const mobile = requireSession(options);
+        const subject = requireSession(options);
         return [...applications.values()]
-          .filter(a => applicantOf.get(a.id) === mobile)
+          .filter(a => owns(subject, a.id))
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       },
     },
@@ -1313,6 +1431,7 @@ export function createMockTransport(): Transport {
   return {
     async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
       await new Promise(r => setTimeout(r, LATENCY_MS));
+      approveDue();
       const method = options.method ?? 'GET';
       const url = path.split('?')[0];
       for (const route of routes) {

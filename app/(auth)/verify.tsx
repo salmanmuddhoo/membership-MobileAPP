@@ -7,6 +7,7 @@ import { api, ApiError } from '@/api';
 import type { OtpChallenge } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { asSentBy, whereItWent } from '@/lib/codes';
+import { useStillWaiting, STILL_SENDING } from '@/hooks/useStillWaiting';
 import { Banner, Body, Button, Screen, Spacer, TextField, Title } from '@/ui';
 
 export default function Verify() {
@@ -26,6 +27,8 @@ export default function Verify() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(30);
+  const [resending, setResending] = useState(false);
+  const stillWaiting = useStillWaiting(resending);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -57,8 +60,19 @@ export default function Verify() {
     }
   }
 
+  // Nothing came: back to where the code was asked for, with the other way
+  // of sending it chosen and everything typed still there.
+  const otherWay = sentBy === 'email' ? 'phone' : 'email';
+  function sendAnotherWay() {
+    router.dismissTo({
+      pathname: params.purpose === 'sign_up' ? '/(auth)/sign-up' : '/(auth)/link',
+      params: { channel: otherWay, asked: String(Date.now()) },
+    });
+  }
+
   async function resend() {
     setProblem(null);
+    setResending(true);
     try {
       const challenge = await api.resendOtp(challengeId);
       setChallengeId(challenge.challengeId);
@@ -67,6 +81,8 @@ export default function Verify() {
       setResendIn(30);
     } catch (e) {
       setProblem(e instanceof ApiError ? e.userMessage : 'Could not resend. Try again.');
+    } finally {
+      setResending(false);
     }
   }
 
@@ -95,8 +111,17 @@ export default function Verify() {
         title={resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
         variant="ghost"
         onPress={resend}
+        loading={resending}
         disabled={resendIn > 0}
       />
+      {stillWaiting ? <Banner tone="info">{STILL_SENDING}</Banner> : null}
+      {resendIn <= 0 && !resending ? (
+        <Button
+          title={otherWay === 'email' ? 'Send it by email instead' : 'Send it by WhatsApp instead'}
+          variant="ghost"
+          onPress={sendAnotherWay}
+        />
+      ) : null}
     </Screen>
   );
 }

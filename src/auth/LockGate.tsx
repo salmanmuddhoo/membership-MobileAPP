@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { confirmDialog } from '../lib/dialog';
 import { Button } from '../ui';
 import { AnimatedLogo, FadeIn } from '../ui/Logo';
@@ -30,7 +31,8 @@ export function LockGate() {
 
   if (!show) return null;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    <View style={[StyleSheet.absoluteFill, styles.backdrop]} pointerEvents="box-none">
+      <StatusBar style="dark" />
       <SafeAreaView style={styles.safe}>{locked ? <Unlock /> : <PinSetup replacing={pinOutdated} />}</SafeAreaView>
     </View>
   );
@@ -147,7 +149,7 @@ function Unlock() {
       </FadeIn>
       <View style={styles.message}>{message ? <Text style={styles.messageText}>{message}</Text> : null}</View>
       <PinEntry digits={digits} onChange={change} disabled={busy} length={pinLength} />
-      <Button title="Forgotten your PIN?" variant="ghost" onPress={forgot} textStyle={{ color: 'rgba(255,255,255,0.85)' }} />
+      <Button title="Forgotten your PIN?" variant="ghost" onPress={forgot} />
     </View>
   );
 }
@@ -157,10 +159,12 @@ function firstName(displayName: string): string {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.primary },
+  // Plain white: the PIN is asked for on a light page, not the emerald.
+  backdrop: { backgroundColor: colors.surface, overflow: 'hidden' },
+  safe: { flex: 1 },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.lg },
-  title: { fontSize: 24, fontWeight: '700', color: '#fff', textAlign: 'center', marginTop: spacing.sm },
-  subtitle: { fontSize: 15, color: 'rgba(255,255,255,0.8)', textAlign: 'center', marginTop: spacing.xs, maxWidth: 300 },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.4, color: colors.text, textAlign: 'center', marginTop: spacing.sm },
+  subtitle: { fontSize: 15, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 300 },
   message: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.lg },
-  messageText: { color: '#FFD9D4', fontSize: 14, textAlign: 'center' },
+  messageText: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });

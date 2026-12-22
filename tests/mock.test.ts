@@ -277,6 +277,100 @@ test('a new applicant applies end to end', async () => {
   });
 });
 
+// Fill in an individual application, file its documents and submit it.
+async function applyAsIndividual(api: Api, token: string, name: string, surname: string) {
+  const app = await api.startApplication(token, 'individual');
+  const saved = await api.saveDraft(token, app.id, [
+    {
+      subject: 'applicant',
+      ordinal: 1,
+      values: { surname, name, nic: 'M0101901234567', gender: 'Male', address: '2 Main Road', mobile: '5999 0001' },
+    },
+    { subject: 'nominee', ordinal: 1, values: { surname, name: 'Aisha', nic: 'M0101881234567', address: '2 Main Road' } },
+  ]);
+  for (const doc of saved.documents.filter(d => d.requirement === 'required')) {
+    const ticket = await api.beginUpload(token, app.id, {
+      checklistItemId: doc.checklistItemId,
+      fileName: 'scan.jpg',
+      sizeBytes: 1024,
+      contentType: 'image/jpeg',
+    });
+    await api.commitUpload(token, app.id, ticket.uploadId);
+  }
+  return api.submitApplication(token, app.id);
+}
+
+test('an approved applicant is the member from their next refresh, with no second sign-in', async () => {
+  const api = memberApi(createMockTransport({ approveAfterMs: 0 }));
+  const applicant = await signUp(api, '5999 0001');
+  const submitted = await applyAsIndividual(api, applicant.accessToken, 'Muhammud Salman', 'Muddhoo');
+
+  // The stand-in officer approves it; the reference becomes the AB number.
+  const [approved] = await api.applications(applicant.accessToken);
+  assert.equal(approved.id, submitted.id);
+  assert.equal(approved.status, 'approved');
+  assert.match(approved.reference, /^AB\d{4}$/);
+
+  // Until the session is refreshed it is still the applicant's.
+  assert.equal((await api.me(applicant.accessToken)).kind, 'applicant');
+
+  const member = await api.refresh(applicant.refreshToken);
+  assert.equal(member.identity.kind, 'member');
+  assert.equal(member.identity.memberNo, approved.reference);
+  assert.equal(member.identity.displayName, 'Muhammud Salman Muddhoo');
+  // Still the number the code proved.
+  assert.equal(member.identity.mobile, '+23059990001');
+
+  const me = await api.me(member.accessToken);
+  assert.equal(me.kind, 'member');
+  assert.equal(me.memberNo, approved.reference);
+  const accounts = await api.accounts(member.accessToken);
+  assert.deepEqual(
+    accounts.map(a => [a.typeName, a.balance]),
+    [
+      ['Shares', '500.00'],
+      ['Multiplier Savings Account', '5000.00'],
+    ]
+  );
+  assert.ok(accounts.every(a => a.transactionCount > 0));
+  // The application that made them a member is still theirs to read.
+  assert.equal((await api.applications(member.accessToken))[0].id, submitted.id);
+});
+
+test('a refresh before approval leaves the applicant an applicant', async () => {
+  const api = memberApi(createMockTransport());
+  const applicant = await signUp(api, '5999 0001');
+  await applyAsIndividual(api, applicant.accessToken, 'Muhammud Salman', 'Muddhoo');
+  const renewed = await api.refresh(applicant.refreshToken);
+  assert.equal(renewed.identity.kind, 'applicant');
+  assert.equal(renewed.identity.memberNo, null);
+  assert.equal((await api.applications(renewed.accessToken))[0].status, 'received');
+});
+
+test('a session made after the approval stays an applicant: that person links with NIC and AB Number', async () => {
+  const api = memberApi(createMockTransport({ approveAfterMs: 0 }));
+  const first = await signUp(api, '5999 0001');
+  await applyAsIndividual(api, first.accessToken, 'Muhammud Salman', 'Muddhoo');
+  assert.equal((await api.applications(first.accessToken))[0].status, 'approved');
+  const later = await signUp(api, '5999 0001');
+  const renewed = await api.refresh(later.refreshToken);
+  assert.equal(renewed.identity.kind, 'applicant');
+  // The session that applied is still linked.
+  assert.equal((await api.refresh(first.refreshToken)).identity.kind, 'member');
+});
+
+test("a sign-up with a member's number is made the member its own application created, never that member", async () => {
+  const api = memberApi(createMockTransport({ approveAfterMs: 0 }));
+  // +230 5789 1234 is AB0001's number.
+  const applicant = await signUp(api, '5789 1234');
+  await applyAsIndividual(api, applicant.accessToken, 'Yusuf', 'Ramjan');
+  await api.applications(applicant.accessToken);
+  const member = await api.refresh(applicant.refreshToken);
+  assert.equal(member.identity.kind, 'member');
+  assert.notEqual(member.identity.memberNo, 'AB0001');
+  assert.equal(member.identity.displayName, 'Yusuf Ramjan');
+});
+
 test('a member capturing details must fill every mandatory field', async () => {
   const api = memberApi(createMockTransport());
   const session = await linkMember(api);

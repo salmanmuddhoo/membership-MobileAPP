@@ -33,6 +33,12 @@ backend** that implements the whole contract in memory. Nothing to set up:
 | I'm already a member | NIC `P1503881234567`, AB Number `AB0001` | `123456` |
 | Become a member      | any mobile, e.g. `5999 0000`             | `123456` |
 
+In the mock, a submitted application is approved 30 seconds later, as if
+by an officer. Pull down on Home after that: the applicant's session
+becomes the new member's, and their accounts appear with no second
+sign-in (see "When the application is approved" in
+[`docs/member-api.md`](docs/member-api.md)).
+
 To point at a real backend, copy `.env.example` to `.env` and set
 `EXPO_PUBLIC_API_URL` (the web application's origin, `https://` — a live
 build refuses anything else) and `EXPO_PUBLIC_API_MODE=live`.

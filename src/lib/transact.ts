@@ -64,6 +64,15 @@ export function toneFor(state: RequestState): Tone {
   }
 }
 
+const OPERATIONS: readonly MemberOperation[] = ['deposit', 'withdrawal', 'transfer'];
+
+// What the app offers: the operations the Society has switched on, in
+// their usual order. One that is switched off is not shown at all, rather
+// than shown greyed out; nor is anything until the server has answered.
+export function offeredOperations(enabled: readonly string[] | null | undefined): MemberOperation[] {
+  return OPERATIONS.filter(op => enabled?.includes(op));
+}
+
 export const OPERATION_WORDS: Record<MemberOperation, string> = {
   deposit: 'Deposit',
   withdrawal: 'Withdrawal',
