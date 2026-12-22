@@ -7,6 +7,8 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { api, ApiError } from '@/api';
 import type { CodeChannel, SignUpRequest } from '@/api/types';
+import { useAskedChannel } from '@/hooks/useAskedChannel';
+import { STILL_SENDING, useStillWaiting } from '@/hooks/useStillWaiting';
 import { toInternational, PhoneFormatError } from '@/lib/phone';
 import { Banner, Body, Button, OptionField, Screen, Spacer, TextField, Title } from '@/ui';
 
@@ -14,7 +16,7 @@ const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
 export default function SignUp() {
   const router = useRouter();
-  const [channel, setChannel] = useState<CodeChannel>('phone');
+  const [channel, setChannel] = useAskedChannel();
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +71,7 @@ export default function SignUp() {
   }
 
   const typed = channel === 'email' ? email : mobile;
+  const stillWaiting = useStillWaiting(busy);
 
   return (
     <Screen>
@@ -119,6 +122,7 @@ export default function SignUp() {
           returnKeyType="send"
         />
       )}
+      {stillWaiting ? <Banner tone="info">{STILL_SENDING}</Banner> : null}
       <Button title="Send code" onPress={send} loading={busy} disabled={typed.trim() === ''} />
     </Screen>
   );

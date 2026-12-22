@@ -224,6 +224,10 @@ def light():
     # Paper over the middle of the pattern, so the emblem has quiet around it.
     calm = np.clip((1 - dist) / 0.42, 0, 1)
     calm = calm * calm * (3 - 2 * calm)
+    # And over its lower edge, where it gives way to the page (Home).
+    fade = np.linspace(0, 1, 64)[:, None].repeat(4, axis=1)
+    fade = fade * fade * (3 - 2 * fade)
+    Image.fromarray(np.dstack([np.full((64, 4, 3), PAPER), fade * 255]).astype('uint8')).save(OUT / 'fade.png', optimize=True)
     Image.fromarray(np.dstack([np.full((m, m, 3), PAPER), calm * 255]).astype('uint8')).save(OUT / 'calm.png', optimize=True)
 
 

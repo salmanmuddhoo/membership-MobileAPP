@@ -16,22 +16,24 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { ApiError, type MemberOperation, type MemberRequest } from '@/api';
 import { useReference, useRequests } from '@/hooks/queries';
 import { formatDate, formatMoney } from '@/lib/format';
-import { requestTitle, sortRequests, toneFor } from '@/lib/transact';
+import { offeredOperations, requestTitle, sortRequests, toneFor } from '@/lib/transact';
 import { Badge, Banner, Body, Card, Eyebrow, Loading } from '@/ui';
 import { GlassSheen } from '@/ui/Glass';
 import { colors, glass, radius, shadow, spacing, type } from '@/ui/theme';
 
-const ACTIONS: {
-  op: MemberOperation;
-  title: string;
-  detail: string;
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-  href: '/transact/deposit' | '/transact/withdrawal' | '/transact/transfer';
-}[] = [
-  { op: 'deposit', title: 'Deposit', detail: 'Tell us about money you paid in', icon: 'arrow-down', href: '/transact/deposit' },
-  { op: 'withdrawal', title: 'Withdraw', detail: 'Ask for money out', icon: 'arrow-up', href: '/transact/withdrawal' },
-  { op: 'transfer', title: 'Transfer', detail: 'Between your accounts', icon: 'swap-horizontal', href: '/transact/transfer' },
-];
+const ACTIONS: Record<
+  MemberOperation,
+  {
+    title: string;
+    detail: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    href: '/transact/deposit' | '/transact/withdrawal' | '/transact/transfer';
+  }
+> = {
+  deposit: { title: 'Deposit', detail: 'Tell us about money you paid in', icon: 'arrow-down', href: '/transact/deposit' },
+  withdrawal: { title: 'Withdraw', detail: 'Ask for money out', icon: 'arrow-up', href: '/transact/withdrawal' },
+  transfer: { title: 'Transfer', detail: 'Between your accounts', icon: 'swap-horizontal', href: '/transact/transfer' },
+};
 
 const KIND_ICON: Record<MemberOperation, React.ComponentProps<typeof Ionicons>['name']> = {
   deposit: 'arrow-down',
@@ -45,7 +47,7 @@ export default function Transact() {
   const requests = useRequests();
 
   if (reference.isLoading) return <Loading />;
-  const enabled = reference.data?.enabledOperations ?? [];
+  const offered = offeredOperations(reference.data?.enabledOperations);
   const list = sortRequests(requests.data ?? []);
 
   return (
@@ -63,31 +65,29 @@ export default function Transact() {
       }
     >
       <View style={styles.actions}>
-        {ACTIONS.map(a => {
-          const on = enabled.includes(a.op);
+        {offered.map(op => {
+          const a = ACTIONS[op];
           return (
             <Pressable
-              key={a.op}
+              key={op}
               onPress={() => router.push(a.href)}
-              disabled={!on}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !on }}
-              accessibilityLabel={on ? `${a.title}. ${a.detail}` : `${a.title}, not available yet`}
-              style={({ pressed }) => [styles.action, !on && styles.actionOff, pressed && styles.actionPressed]}
+              accessibilityLabel={`${a.title}. ${a.detail}`}
+              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
             >
-              <View style={[styles.actionIcon, !on && styles.actionIconOff]}>
-                {on ? <GlassSheen radius={18} intensity={0.13} /> : null}
-                <Ionicons name={a.icon} size={24} color={on ? '#fff' : colors.subtle} />
+              <View style={styles.actionIcon}>
+                <GlassSheen radius={18} intensity={0.13} />
+                <Ionicons name={a.icon} size={24} color="#fff" />
               </View>
-              <Text style={[type.label, !on && { color: colors.muted }]}>{a.title}</Text>
+              <Text style={type.label}>{a.title}</Text>
               <Text style={styles.actionDetail} numberOfLines={2}>
-                {on ? a.detail : 'Not available yet'}
+                {a.detail}
               </Text>
             </Pressable>
           );
         })}
       </View>
-      {enabled.length === 0 ? (
+      {reference.data && offered.length === 0 ? (
         <Banner tone="info">The Society has not switched on transactions from the app yet. Until it does, visit a branch.</Banner>
       ) : null}
 
@@ -150,7 +150,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadow.card,
   },
-  actionOff: { opacity: 0.6 },
   actionPressed: { transform: [{ scale: 0.97 }], backgroundColor: colors.primarySoft },
   actionIcon: {
     width: 52,
@@ -161,7 +160,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionIconOff: { ...glass.frost, boxShadow: 'none' },
   actionDetail: { fontSize: 12, color: colors.muted, textAlign: 'center' },
   eyebrow: { marginTop: spacing.lg, marginBottom: 0 },
   requestIcon: {

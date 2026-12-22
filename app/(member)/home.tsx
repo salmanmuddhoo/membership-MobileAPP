@@ -1,12 +1,11 @@
-// The landing page. On the brand's emerald: who is signed in and their
-// money in one figure, on a card that overlaps the header. Beneath it,
-// the three ways to move money, what the Society is promoting, and its
+// The landing page. On the pattern the app opens with: who is signed in and
+// their money in one figure, on a card that overlaps the header. Beneath
+// it, the ways to move money that are switched on, what the Society is promoting, and its
 // partners — the outlets that pay the premium fee (officer direction — a
 // promotional page, not a second menu).
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useState } from 'react';
+import { useRouter, type Href } from 'expo-router';
+import React from 'react';
 import { Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, type MemberOperation, type Outlet } from '@/api';
@@ -19,32 +18,32 @@ import { sumMoney } from '@/lib/money';
 import { givenNames, initials } from '@/lib/names';
 import { OFFICE_PHONE, OFFICE_PHONE_URL } from '@/lib/office';
 import { discountLabel } from '@/lib/outlets';
+import { offeredOperations } from '@/lib/transact';
 import { Banner, Button, Eyebrow } from '@/ui';
 import { Balance, BalanceToggle } from '@/ui/Balance';
 import { PromotionCarousel, showablePromotions } from '@/ui/Carousel';
 import { GlassSheen } from '@/ui/Glass';
-import { StarPattern } from '@/ui/Pattern';
+import { Clearing, PaperPattern, StarPattern } from '@/ui/Pattern';
 import { TestBadge } from '@/ui/TestBadge';
 import { colors, glass, radius, shadow, spacing, type } from '@/ui/theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-// The three ways to move money, and nothing else: the tab bar already
-// leads to the accounts, the card and the details. Each is shown greyed
-// out until the Society switches it on.
-const QUICK_ACTIONS: { op: MemberOperation; label: string; icon: IconName; href: Href }[] = [
-  { op: 'deposit', label: 'Deposit', icon: 'arrow-down', href: '/transact/deposit' },
-  { op: 'withdrawal', label: 'Withdraw', icon: 'arrow-up', href: '/transact/withdrawal' },
-  { op: 'transfer', label: 'Transfer', icon: 'swap-horizontal', href: '/transact/transfer' },
-];
+// The ways to move money, and nothing else: the tab bar already leads to
+// the accounts, the card and the details.
+const QUICK_ACTIONS: Record<MemberOperation, { label: string; icon: IconName; href: Href }> = {
+  deposit: { label: 'Deposit', icon: 'arrow-down', href: '/transact/deposit' },
+  withdrawal: { label: 'Withdraw', icon: 'arrow-up', href: '/transact/withdrawal' },
+  transfer: { label: 'Transfer', icon: 'swap-horizontal', href: '/transact/transfer' },
+};
 
-// How far the balance card reaches up into the emerald header.
+// How far the balance card reaches up into the header.
 const OVERLAP = 64;
 
 export default function Home() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { session, signOut, locked, pinSet } = useAuth();
+  const { session, signOut } = useAuth();
   const me = useMe();
   const accounts = useAccounts();
   const applications = useApplications();
@@ -52,17 +51,6 @@ export default function Home() {
   const outlets = useOutlets();
   const reference = useReference();
   const rooted = useRootedDevice();
-
-  // White status bar text over the emerald, only while this tab is the
-  // one showing; every other screen has a light header, and so has the PIN
-  // screen that covers this one.
-  const [focused, setFocused] = useState(true);
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, [])
-  );
 
   const refreshing = me.isRefetching || accounts.isRefetching;
   const refresh = () => {
@@ -86,7 +74,7 @@ export default function Home() {
   const total = accounts.data ? sumMoney(accounts.data.map(a => a.balance)) : null;
   const cards = promotions.data ? showablePromotions(promotions.data) : [];
   const partners = (outlets.data ?? []).filter(o => o.isPartner);
-  const enabled = reference.data?.enabledOperations ?? [];
+  const offered = offeredOperations(reference.data?.enabledOperations);
 
   const displayName = session?.identity.displayName ?? '';
   const since = profile?.joinedAt ? new Date(profile.joinedAt).getFullYear() : null;
@@ -94,23 +82,19 @@ export default function Home() {
 
   return (
     <View style={styles.screen}>
-      {focused && !locked && pinSet ? <StatusBar style="light" /> : null}
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#fff" colors={[colors.primary]} />
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} colors={[colors.primary]} />
         }
       >
-        {/* Pulled past the top, the page shows more emerald, not a white gap. */}
-        <View style={styles.overscroll} />
-
         <View
           style={[
             styles.hero,
             { paddingTop: insets.top + spacing.lg, paddingBottom: showOverlapCard ? OVERLAP + spacing.xl : spacing.xl },
           ]}
         >
-          <StarPattern />
+          <PaperPattern />
           <View style={styles.heroTop}>
             <Pressable
               onPress={() => router.push('/(member)/profile')}
@@ -121,12 +105,12 @@ export default function Home() {
               <Text style={styles.avatarText}>{initials(displayName) || 'AB'}</Text>
             </Pressable>
             <View style={styles.greetingBlock}>
+              <Clearing />
               <Text style={styles.greeting}>Assalamu alaikum,</Text>
               <Text style={styles.name} numberOfLines={2}>
                 {givenNames(profile, displayName) || 'Member'}
               </Text>
             </View>
-            <TestBadge />
             <Pressable
               onPress={() => Linking.openURL(OFFICE_PHONE_URL).catch(() => undefined)}
               accessibilityRole="button"
@@ -134,19 +118,22 @@ export default function Home() {
               hitSlop={8}
               style={({ pressed }) => [styles.heroIcon, pressed && styles.pressed]}
             >
-              <GlassSheen radius={21} intensity={0.1} />
-              <Ionicons name="call-outline" size={20} color="#fff" />
+              <GlassSheen radius={21} intensity={0.5} />
+              <Ionicons name="call-outline" size={20} color={colors.primary} />
             </Pressable>
           </View>
-          {isMember && profile?.memberNo ? (
-            <View style={styles.memberChip}>
-              <Ionicons name="ribbon-outline" size={14} color={colors.accent} />
-              <Text style={styles.memberChipText}>
-                Member {profile.memberNo}
-                {since ? ` · since ${since}` : ''}
-              </Text>
-            </View>
-          ) : null}
+          <View style={styles.chips}>
+            {isMember && profile?.memberNo ? (
+              <View style={styles.memberChip}>
+                <Ionicons name="ribbon-outline" size={14} color={colors.accentInk} />
+                <Text style={styles.memberChipText}>
+                  Member {profile.memberNo}
+                  {since ? ` · since ${since}` : ''}
+                </Text>
+              </View>
+            ) : null}
+            <TestBadge />
+          </View>
         </View>
 
         <View style={styles.body}>
@@ -233,27 +220,25 @@ export default function Home() {
             ) : null}
           </View>
 
-          {hasAccounts ? (
+          {hasAccounts && offered.length > 0 ? (
             <>
               <Eyebrow>Quick actions</Eyebrow>
               <View style={styles.grid}>
-                {QUICK_ACTIONS.map(a => {
-                  const on = enabled.includes(a.op);
+                {offered.map(op => {
+                  const a = QUICK_ACTIONS[op];
                   return (
                     <Pressable
-                      key={a.op}
+                      key={op}
                       onPress={() => router.push(a.href)}
-                      disabled={!on}
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: !on }}
-                      accessibilityLabel={on ? a.label : `${a.label}, not available yet`}
+                      accessibilityLabel={a.label}
                       style={({ pressed }) => [styles.action, pressed && styles.pressed]}
                     >
-                      <View style={[styles.actionTile, !on && styles.actionTileOff]}>
-                        {on ? <GlassSheen radius={20} intensity={0.13} /> : null}
-                        <Ionicons name={a.icon} size={24} color={on ? '#fff' : colors.subtle} />
+                      <View style={styles.actionTile}>
+                        <GlassSheen radius={20} intensity={0.13} />
+                        <Ionicons name={a.icon} size={24} color="#fff" />
                       </View>
-                      <Text style={[styles.actionLabel, !on && { color: colors.subtle }]} numberOfLines={1}>
+                      <Text style={styles.actionLabel} numberOfLines={1}>
                         {a.label}
                       </Text>
                     </Pressable>
@@ -345,24 +330,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { paddingBottom: spacing.xxl },
   pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
-  overscroll: {
-    position: 'absolute',
-    top: -1000,
-    left: 0,
-    right: 0,
-    height: 1000,
-    backgroundColor: colors.primaryDark,
-  },
 
-  hero: {
-    backgroundColor: colors.primaryDark,
-    paddingHorizontal: spacing.lg + 4,
-    overflow: 'hidden',
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-  },
+  hero: { paddingHorizontal: spacing.lg + 4, overflow: 'hidden' },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   avatar: {
+    zIndex: 1,
     width: 46,
     height: 46,
     borderRadius: 23,
@@ -370,34 +342,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.35)',
+    borderColor: colors.surface,
+    ...shadow.card,
   },
   avatarText: { color: colors.primaryDeep, fontSize: 16, fontWeight: '800', letterSpacing: 0.5 },
   greetingBlock: { flex: 1 },
-  greeting: { color: colors.onDarkMuted, fontSize: 14 },
-  name: { color: colors.onDark, fontSize: 22, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
+  greeting: { color: colors.muted, fontSize: 14 },
+  name: { color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3, marginTop: 1 },
   heroIcon: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    ...glass.onDark,
+    ...glass.frost,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  chips: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.lg },
   memberChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
     gap: 6,
-    marginTop: spacing.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    ...glass.onDark,
-    borderColor: 'rgba(200,162,76,0.35)',
-    borderTopColor: 'rgba(226,194,115,0.6)',
+    ...glass.frost,
+    backgroundColor: colors.surface,
+    borderColor: 'rgba(200, 162, 76, 0.45)',
   },
-  memberChipText: { color: colors.onDark, fontSize: 13, fontWeight: '600', letterSpacing: 0.2 },
+  memberChipText: { color: colors.text, fontSize: 13, fontWeight: '600', letterSpacing: 0.2 },
 
   body: { paddingHorizontal: spacing.lg },
   balanceCard: {
@@ -425,8 +398,8 @@ const styles = StyleSheet.create({
 
   notices: { gap: 0, paddingTop: spacing.sm },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.lg },
-  action: { width: '33.333%', alignItems: 'center', gap: spacing.sm },
+  grid: { flexDirection: 'row' },
+  action: { flex: 1, alignItems: 'center', gap: spacing.sm },
   actionTile: {
     width: 60,
     height: 60,
@@ -435,7 +408,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionTileOff: { ...glass.frost, boxShadow: 'none' },
   actionLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
 
   partnerBanner: {

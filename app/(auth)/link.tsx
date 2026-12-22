@@ -9,6 +9,8 @@ import React, { useState } from 'react';
 import { Linking } from 'react-native';
 import { api, ApiError } from '@/api';
 import type { CodeChannel } from '@/api/types';
+import { useAskedChannel } from '@/hooks/useAskedChannel';
+import { STILL_SENDING, useStillWaiting } from '@/hooks/useStillWaiting';
 import { OFFICE_PHONE, OFFICE_PHONE_URL } from '@/lib/office';
 import { Banner, Body, Button, OptionField, Screen, Spacer, TextField, Title } from '@/ui';
 
@@ -16,7 +18,7 @@ export default function LinkMember() {
   const router = useRouter();
   const [nic, setNic] = useState('');
   const [abNumber, setAbNumber] = useState('');
-  const [channel, setChannel] = useState<CodeChannel>('phone');
+  const [channel, setChannel] = useAskedChannel();
   const [errors, setErrors] = useState<{ nic?: string; abNumber?: string; channel?: string }>({});
   const [problem, setProblem] = useState<string | null>(null);
   // The server said the pair names nobody: the way forward is the office.
@@ -57,6 +59,7 @@ export default function LinkMember() {
     }
   }
 
+  const stillWaiting = useStillWaiting(busy);
   const ready = nic.trim() !== '' && abNumber.trim() !== '';
 
   return (
@@ -112,6 +115,7 @@ export default function LinkMember() {
         onChange={v => setChannel(v as CodeChannel)}
         error={errors.channel}
       />
+      {stillWaiting ? <Banner tone="info">{STILL_SENDING}</Banner> : null}
       <Button title="Send code" onPress={send} loading={busy} disabled={!ready} />
       <Spacer />
       <Body muted>This links this phone to your membership once. After that you will not need to enter these again.</Body>
