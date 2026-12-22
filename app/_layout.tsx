@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import { LockGate } from '@/auth/LockGate';
 import { PushRegistration } from '@/push/PushRegistration';
 import { BalanceVisibilityProvider } from '@/store/balances';
 import { stackHeader } from '@/ui/header';
+import { Opening } from '@/ui/Opening';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,11 +27,15 @@ const queryClient = new QueryClient({
   },
 });
 
-// The native splash (the emblem on green) stays up until the keychain has
-// been read, so the app opens straight onto the lock or the home screen —
-// never a blank frame and a spinner in between.
+// The native splash (the emblem on paper-white) stays up until the opening
+// has drawn the same picture beneath it, and the opening until the keychain
+// has been read, so the app opens straight onto the lock or the home screen
+// — never a blank frame and a spinner in between.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
-SplashScreen.setOptions({ duration: 400, fade: true });
+SplashScreen.setOptions({ duration: 200, fade: true });
+const hideNativeSplash = () => {
+  SplashScreen.hideAsync().catch(() => undefined);
+};
 
 // Balances, the card and personal details never reach a screenshot or a
 // screen recording while someone is signed in (Android FLAG_SECURE; iOS
@@ -53,12 +58,9 @@ function PushWhenSignedIn() {
   return session && Platform.OS !== 'web' ? <PushRegistration /> : null;
 }
 
-function HideSplashWhenReady() {
+function OpeningUntilReady() {
   const { ready } = useAuth();
-  useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => undefined);
-  }, [ready]);
-  return null;
+  return <Opening ready={ready} onShown={hideNativeSplash} />;
 }
 
 export default function RootLayout() {
@@ -87,9 +89,9 @@ export default function RootLayout() {
               <Stack.Screen name="transact/transfer" options={{ title: 'Transfer' }} />
             </Stack>
             <LockGate />
-            <HideSplashWhenReady />
             <GuardWhenSignedIn />
             <PushWhenSignedIn />
+            <OpeningUntilReady />
             </BalanceVisibilityProvider>
           </AuthProvider>
         </QueryClientProvider>

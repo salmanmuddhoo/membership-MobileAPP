@@ -44,7 +44,7 @@ const OVERLAP = 64;
 export default function Home() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { session, signOut } = useAuth();
+  const { session, signOut, locked, pinSet } = useAuth();
   const me = useMe();
   const accounts = useAccounts();
   const applications = useApplications();
@@ -54,7 +54,8 @@ export default function Home() {
   const rooted = useRootedDevice();
 
   // White status bar text over the emerald, only while this tab is the
-  // one showing; every other screen has a light header.
+  // one showing; every other screen has a light header, and so has the PIN
+  // screen that covers this one.
   const [focused, setFocused] = useState(true);
   useFocusEffect(
     useCallback(() => {
@@ -93,7 +94,7 @@ export default function Home() {
 
   return (
     <View style={styles.screen}>
-      {focused ? <StatusBar style="light" /> : null}
+      {focused && !locked && pinSet ? <StatusBar style="light" /> : null}
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
