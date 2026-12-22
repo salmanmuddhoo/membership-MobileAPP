@@ -2,7 +2,7 @@
 //
 // Al Barakah's emerald and the gold of its emblem's laurel, on a warm
 // paper-white rather than a cold grey. Dark emerald carries the brand
-// surfaces (the home screen's header and the welcome); white cards
+// surfaces (the welcome, the partners' banner); white cards
 // sit on the paper with a soft shadow, not a hairline box.
 export const colors = {
   primary: '#0F5C4C',
@@ -41,8 +41,8 @@ export const shadow = {
   tile: { boxShadow: '0px 6px 14px rgba(15, 92, 76, 0.22)' },
 };
 
-// Glass, for what is pressed: a tinted fill a little see-through (the
-// emerald header's gold stars show through it), a top rim catching the
+// Glass, for what is pressed: a tinted fill a little see-through (a
+// header's gold stars show through it), a top rim catching the
 // light, and a soft glow inside. No blur: the buttons sit on flat colour,
 // where a blur has nothing to soften, and it would cost a native module.
 // GlassSheen (./Glass) adds the highlight across the top.

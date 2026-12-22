@@ -70,8 +70,8 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <BalanceVisibilityProvider>
-            {/* Dark text on the light headers; the emerald screens (home,
-                welcome) turn it white while they show. */}
+            {/* Dark text on the light pages; the emerald welcome turns it
+                white while it shows. */}
             <StatusBar style="dark" />
             <Stack screenOptions={stackHeader}>
               <Stack.Screen name="index" options={{ headerShown: false }} />

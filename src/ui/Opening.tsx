@@ -24,12 +24,12 @@ import {
   View,
 } from 'react-native';
 import { LAYERS, ROWS, STEM, type Layer } from './opening-layers';
+import { PATTERN_TILE, PATTERN_TILE_SIZE as TILE } from './Pattern';
 import { colors } from './theme';
 
 // The native splash's imageWidth (app.json): the canvas the layers sit on.
 const CANVAS = 180;
 const GROWN = 1.9;
-const TILE = 104;
 const LENGTH_MS = 2400;
 const STILL_MS = 900;
 const LEAVE_MS = 320;
@@ -37,7 +37,6 @@ const LEAVE_MS = 320;
 const spark = require('../../assets/opening/spark.png');
 const glow = require('../../assets/opening/glow.png');
 const calm = require('../../assets/opening/calm.png');
-const tile = require('../../assets/opening/tile.png');
 
 // --- the timeline, in milliseconds --------------------------------------------
 
@@ -186,7 +185,7 @@ function Pattern({ clock }: { clock: Animated.Value }) {
   return (
     <View style={[StyleSheet.absoluteFill, styles.pattern]} pointerEvents="none">
       {tiles.map(({ key, ...at }) => (
-        <Animated.Image key={key} source={tile} style={[styles.tile, at]} fadeDuration={0} />
+        <Animated.Image key={key} source={PATTERN_TILE} style={[styles.tile, at]} fadeDuration={0} />
       ))}
     </View>
   );
